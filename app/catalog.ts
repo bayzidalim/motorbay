@@ -49,11 +49,11 @@ export function fit(product: Product, vehicle: string) {
   return product.vehicles.includes(vehicle) ? 'match' : 'excluded';
 }
 
-export function findProducts(query: string, category: string) {
+export function findProducts(query: string, category: string, catalog = products) {
   const term = query.trim().toLowerCase();
   const code = term.replace(/[^a-z0-9]/g, '');
   const exact = (product: Product) => Boolean(code) && product.code.toLowerCase().replace(/[^a-z0-9]/g, '') === code;
-  return products.filter(product => (!category || product.category === category) &&
+  return catalog.filter(product => (!category || product.category === category) &&
     (exact(product) || [product.name, product.bn, product.brand, product.code].some(value => value.toLowerCase().includes(term))))
     .sort((a, b) => Number(exact(b)) - Number(exact(a)));
 }

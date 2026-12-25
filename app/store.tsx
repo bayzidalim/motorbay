@@ -3,17 +3,17 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
-import { brands, categories, deals, findProducts, fit, products, savingsFor, vehicles, zones, type Product, type Variant } from './catalog';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { categories, findProducts, fit, savingsFor, vehicles, zones, type Product, type Variant } from './catalog';
 import Icon from './ui-icon';
 import SiteFooter from './site-footer';
 
 type Line = { id: string; variant: number; vehicle: string; quantity: number };
-type Receipt = { ref: string; total: number; pickup: boolean; phoneSuffix?: string; placedAt?: string };
+type Receipt = { ref: string; total: number; pickup: boolean; phoneSuffix?: string; placedAt?: string; token?: string; status?: string; tracking?: string };
 type Review = { rating: number; text: string };
 type State = { bn: boolean; vehicle: string; lines: Line[]; saved: string[]; comparing: string[]; receipts: Receipt[]; reviews: Record<string, Review> };
 type Props = {
-  route: string; product?: Product; query: string; category: string; brand: string;
+  products: Product[]; route: string; product?: Product; query: string; category: string; brand: string;
   sorting: string; compatible: boolean; reference: string;
 };
 
@@ -59,7 +59,9 @@ const url = (values: Record<string, string>) => {
 };
 
 export default function Store(props: Props) {
-  const { route, product, query, category, sorting, compatible, reference } = props;
+  const { products, route, product, query, category, sorting, compatible, reference } = props;
+  const brands = [...new Set(products.map(item => item.brand))].sort();
+  const deals = products.filter(item => item.variants.some(option => savingsFor(option) > 0));
   const brand = brands.includes(props.brand) ? props.brand : '';
   const router = useRouter();
   const state = useSyncExternalStore(subscribe, getState, getServerState);
@@ -88,7 +90,10 @@ export default function Store(props: Props) {
   const [zoom, setZoom] = useState(false);
   const [zoneId, setZoneId] = useState('dhaka');
   const [pickup, setPickup] = useState(false);
-  const [review, setReview] = useState<{ name: string; phone: string; address: string } | null>(null);
+  const [review, setReview] = useState<{ name: string; phone: string; email: string; address: string } | null>(null);
+  const attempt = useRef('');
+  const submitting = useRef(false);
+  const [orderError, setOrderError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [online, setOnline] = useState(true);
 
@@ -119,7 +124,7 @@ export default function Store(props: Props) {
   const sticky = ['p', 'cart', 'checkout'].includes(route);
   const filters = { q: query, category, brand, sort: sorting, fit: compatible ? '1' : '' };
   const shownProducts = (selected: string, selectedBrand: string, onlyFit: boolean) =>
-    findProducts(query, selected).filter(item =>
+    findProducts(query, selected, products).filter(item =>
       (!selectedBrand || item.brand === selectedBrand) && (!onlyFit || fit(item, vehicle) === 'match'));
   const results = shownProducts(category, brand, compatible);
   const compareProducts = comparing.flatMap(id => products.filter(item => item.id === id));
@@ -213,21 +218,39 @@ export default function Store(props: Props) {
     setRemoved(null);
   }
 
-  function placeOrder(event: FormEvent<HTMLFormElement>) {
+  async function placeOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!online || !cart.length || submitted || !getState().lines.length) return;
+    if (!online || !cart.length || submitting.current || !getState().lines.length) return;
+    setOrderError('');
     if (!review) {
       const data = new FormData(event.currentTarget);
-      setReview({ name: String(data.get('name')), phone: String(data.get('phone')), address: String(data.get('address') ?? '') });
+      attempt.current = crypto.randomUUID();
+      setReview({ name: String(data.get('name')), phone: String(data.get('phone')), email: String(data.get('email') ?? '').trim(), address: String(data.get('address') ?? '') });
       return;
     }
+    submitting.current = true;
     setSubmitted(true);
-    const order: Receipt = {
-      ref: 'MB-' + crypto.randomUUID().slice(0, 8).toUpperCase(), total, pickup,
-      phoneSuffix: review.phone.replace(/\D/g, '').slice(-4), placedAt: new Date().toISOString(),
-    };
-    updateState(current => ({ ...current, receipts: [order, ...current.receipts], lines: [] }));
-    router.replace('/confirmation?ref=' + order.ref);
+    try {
+      const response = await fetch('/api/v1/orders', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attempt: attempt.current, lines, pickup, zone: zoneId, ...review, expected: Math.round(total * 100) }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setOrderError(response.status === 422
+          ? t('Check your details and refresh the cart if availability or prices changed.', 'তথ্য যাচাই করুন। দাম বা স্টক বদলালে কার্ট রিফ্রেশ করুন।')
+          : t('Unable to submit. Try again.', 'অর্ডার পাঠানো যায়নি। আবার চেষ্টা করুন।'));
+        return;
+      }
+      const order: Receipt = { ...result, phoneSuffix: review.phone.replace(/\D/g, '').slice(-4) };
+      updateState(current => ({ ...current, receipts: [order, ...current.receipts.filter(item => item.ref !== order.ref)], lines: [] }));
+      router.replace('/confirmation?ref=' + order.ref);
+    } catch {
+      setOrderError(t('Unable to confirm submission. Try again.', 'অর্ডার নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।'));
+    } finally {
+      submitting.current = false;
+      setSubmitted(false);
+    }
   }
 
   function price(option: Variant) {
@@ -236,13 +259,24 @@ export default function Store(props: Props) {
     </span>;
   }
 
-  function trackOrder(event: FormEvent<HTMLFormElement>) {
+  async function trackOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const ref = String(data.get('reference')).trim().toUpperCase();
     const phone = String(data.get('phone')).replace(/\D/g, '');
     const order = receipts.find(item => item.ref === ref && item.phoneSuffix && item.phoneSuffix === phone);
-    setTracking(order ?? null);
+    if (!order?.token) {
+      setTracking(order ?? null);
+      return;
+    }
+    try {
+      const response = await fetch('/api/v1/orders?ref=' + encodeURIComponent(ref), {
+        headers: { Authorization: 'Bearer ' + order.token },
+      });
+      setTracking(response.ok ? await response.json() : null);
+    } catch {
+      setTracking(null);
+    }
   }
 
   function saveReview(event: FormEvent<HTMLFormElement>, id: string) {
@@ -321,7 +355,7 @@ export default function Store(props: Props) {
     <header className="site-header">
       <div className="shell header-layout">
         <Link href="/" className="logo" aria-label="Motorbay"><span className="logo-mark"><Icon name="bolt" size={21}/></span><span>motor<span>bay</span><small>AUTO &amp; MOTO PARTS</small></span></Link>
-        <form className="search" onSubmit={search} role="search"><Icon name="search"/><input key={query} name="q" defaultValue={query} list="product-suggestions" autoComplete="off" onChange={event => setSearchTerm(event.target.value)} aria-label={t('Search products', 'পণ্য খুঁজুন')} placeholder={t('Search by part name or part number', 'নাম বা পার্ট নম্বর দিয়ে খুঁজুন')}/><datalist id="product-suggestions">{searchTerm.trim() && findProducts(searchTerm, '').slice(0, 6).map(item => <option key={item.id} value={t(item.name, item.bn)} label={item.code}/>)}</datalist><button className="search-submit" aria-label={t('Search', 'খুঁজুন')}><Icon name="arrow" size={18}/></button></form>
+        <form className="search" onSubmit={search} role="search"><Icon name="search"/><input key={query} name="q" defaultValue={query} list="product-suggestions" autoComplete="off" onChange={event => setSearchTerm(event.target.value)} aria-label={t('Search products', 'পণ্য খুঁজুন')} placeholder={t('Search by part name or part number', 'নাম বা পার্ট নম্বর দিয়ে খুঁজুন')}/><datalist id="product-suggestions">{searchTerm.trim() && findProducts(searchTerm, '', products).slice(0, 6).map(item => <option key={item.id} value={t(item.name, item.bn)} label={item.code}/>)}</datalist><button className="search-submit" aria-label={t('Search', 'খুঁজুন')}><Icon name="arrow" size={18}/></button></form>
         <div className="header-actions"><button onClick={() => setGarage(true)}><Icon name="car"/><span>{t('My Garage', 'আমার গ্যারেজ')}</span></button><Link href="/account" aria-label={t('Account', 'অ্যাকাউন্ট')}><Icon name="user"/></Link><Link className="cart-icon" href="/cart" aria-label={t('Cart', 'কার্ট') + ' ' + count}><Icon name="cart"/><b key={count} className={count ? 'cart-badge-active' : undefined}>{count}</b></Link></div>
       </div>
       <div className="desktop-nav"><div className="shell"><Link className={route === 'home' ? 'active' : ''} href="/">{t('Home', 'হোম')}</Link><Link className={route === 'shop' && !category ? 'active' : ''} href="/shop">{t('Shop all', 'সব পণ্য')}</Link>
@@ -418,6 +452,8 @@ export default function Store(props: Props) {
         </form>
         {tracking && <section className="panel fields tracking-result" aria-live="polite">
           <h2>{t('Order received', 'অর্ডার গ্রহণ করা হয়েছে')}</h2>
+          {tracking.status && <p>{t('Status', 'অবস্থা')} · {tracking.status}</p>}
+          {tracking.tracking && <p>{t('Shipment reference', 'চালান নম্বর')} · {tracking.tracking}</p>}
           <p><strong>{tracking.ref}</strong>{tracking.placedAt && ' · ' + new Intl.DateTimeFormat(bn ? 'bn-BD' : 'en-BD', {dateStyle: 'medium', timeZone: 'Asia/Dhaka'}).format(new Date(tracking.placedAt))}</p>
           <p>{tracking.pickup ? t('Pickup', 'দোকান থেকে সংগ্রহ') : t('Home delivery', 'হোম ডেলিভারি')} · {t('Payment due', 'পরিশোধ বাকি')} {money(tracking.total)}</p>
           <Link className="inline-link" href={'/confirmation?ref=' + tracking.ref}>{t('View order details', 'অর্ডারের বিবরণ দেখুন')}<Icon name="arrow" size={17}/></Link>
@@ -528,6 +564,7 @@ export default function Store(props: Props) {
               <p>{pickup ? t('Store pickup', 'দোকান থেকে সংগ্রহ') : t('Delivery', 'ডেলিভারি') + ' · ' + t(zones.find(zone => zone.id === zoneId)?.en ?? '', zones.find(zone => zone.id === zoneId)?.bn ?? '')}</p>
               <button type="button" className="text-button" onClick={() => setReview(null)}>{t('Edit contact, delivery or payment', 'যোগাযোগ, ডেলিভারি বা পরিশোধ সম্পাদনা করুন')}</button>
             </section>}
+            {orderError && <p className="feedback" role="alert">{orderError}</p>}
             <button className="button primary full order-button" disabled={submitted || !online}>{review ? t('Place order', 'অর্ডার করুন') + ' · ' + money(total) : t('Review order', 'অর্ডার যাচাই করুন')} <Icon name="arrow" size={17}/></button>
           </form>
           {summary(false)}

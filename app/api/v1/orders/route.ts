@@ -1,0 +1,26 @@
+import { randomUUID } from 'node:crypto';
+import { lookupOrder, placeOrder, StoreError } from '../../../server/orders';
+
+const headers = { 'Cache-Control': 'no-store' };
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.text();
+    if (body.length > 32_000) return Response.json({ code: 'INVALID_ORDER', message: 'Order is too large.' }, { status: 413, headers });
+    const order = placeOrder(JSON.parse(body));
+    return Response.json(order, { status: 201, headers });
+  } catch (error) {
+    const known = error instanceof StoreError || error instanceof SyntaxError;
+    return Response.json({
+      code: known ? 'ORDER_REJECTED' : 'ORDER_UNAVAILABLE', requestId: randomUUID(),
+      message: error instanceof StoreError ? error.message : 'Unable to submit this order.',
+    }, { status: known ? 422 : 500, headers });
+  }
+}
+
+export function GET(request: Request) {
+  const ref = new URL(request.url).searchParams.get('ref') ?? '';
+  const token = request.headers.get('Authorization')?.slice(7) ?? '';
+  const order = lookupOrder(ref, token);
+  return order ? Response.json(order, { headers }) : Response.json({ code: 'ORDER_NOT_FOUND' }, { status: 404, headers });
+}

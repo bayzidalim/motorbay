@@ -1,0 +1,15 @@
+.admin-login { max-width: 460px }
+.admin-nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px }
+.admin-card { margin-bottom: 9px }
+.admin-card summary { font-weight: 750; cursor: pointer; padding: 8px 0 }
+.admin-card small { display: block; margin-top: 3px; color: var(--muted) }
+.admin-form { margin-top: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start }
+.admin-form fieldset { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 8px; min-width: 0 }
+.admin-form legend { font-weight: 700 }
+.admin-variant { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+.admin-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; align-items: start }
+.admin-cards pre { white-space: pre-wrap; overflow-wrap: anywhere }
+.admin-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; margin-bottom: 12px }
+@media (max-width: 680px) {
+  .admin-form, .admin-variant, .admin-filters { grid-template-columns: 1fr }
+}
