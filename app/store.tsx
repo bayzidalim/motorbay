@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { brands, categories, deals, findProducts, fit, products, savingsFor, vehicles, zones, type Product, type Variant } from './catalog';
 import Icon from './ui-icon';
+import SiteFooter from './site-footer';
 
 type Line = { id: string; variant: number; vehicle: string; quantity: number };
 type Receipt = { ref: string; total: number; pickup: boolean; phoneSuffix?: string; placedAt?: string };
@@ -552,28 +553,7 @@ export default function Store(props: Props) {
         <section className="store-section"><h2>{t('Saved parts', 'সংরক্ষিত পণ্য')}</h2>{saved.length ? <div className="product-grid">{products.filter(item => saved.includes(item.id)).map(card)}</div> : <p>{t('No saved parts yet.', 'এখনও কোনো পণ্য সংরক্ষণ করেননি।')}</p>}</section>
       </>}
     </main>
-    <footer>
-      <div className="shell">
-        <nav className="footer-body" aria-label={t('Footer navigation', 'ফুটার নেভিগেশন')}>
-          <Link href="/request">{t('Request a part', 'পার্টের অনুরোধ')}</Link>
-          <Link href="/account">{t('Sample orders', 'নমুনা অর্ডার')}</Link>
-          <Link href="/compare">{compareLabel}</Link>
-          <Link href="/offers">{t('Offers', 'অফার')}</Link>
-          <Link href="/favorites">{t('Favorites', 'প্রিয় পণ্য')}</Link>
-          <Link href="/track">{t('Track order', 'অর্ডার ট্র্যাক করুন')}</Link>
-          <Link href="/guides">{t('Buying guides', 'কেনাকাটার নির্দেশিকা')}</Link>
-          <button className="text-button" onClick={() => setSupportOpen(true)}>{t('Support', 'সহায়তা')}</button>
-        </nav>
-        <div className="footer-credit">
-          <small>© {new Date().getFullYear()} Motorbay</small>
-          <div className="vayu-links">
-            <span>{t('Site made by', 'সাইট নির্মাণে')} <a href="https://vayu.it.com/">vayu.it.com</a></span>
-            <a href="mailto:support@vayu.it.com">support@vayu.it.com</a>
-            <a href="https://vayu.it.com/contact">{t('Contact Vayu', 'ভায়ুর সঙ্গে যোগাযোগ')}</a>
-          </div>
-        </div>
-      </div>
-    </footer>
+    <SiteFooter bn={bn} compareLabel={compareLabel} supportPhone={supportPhone} openSupport={() => setSupportOpen(true)}/>
     {comparing.length > 0 && route !== 'compare' && !sticky && <Link className="button primary compare-dock" href="/compare"><Icon name="compare" size={18}/>{compareLabel}</Link>}
     {route === 'cart' && cart.length > 0 && <div className="cart-dock"><div><span>{t('Estimated total', 'আনুমানিক মোট')}</span><strong>{money(subtotal)}</strong></div><Link className="button primary" href="/checkout">{t('Checkout', 'চেকআউট')}<Icon name="arrow" size={17}/></Link></div>}
     {!sticky && <nav className="mobile-nav" aria-label={t('Main navigation', 'প্রধান নেভিগেশন')}>{navigation.map(item => <Link href={item.href} key={item.route} aria-current={route === item.route ? 'page' : undefined}><Icon name={item.icon}/><span>{item.text}{item.route === 'cart' && count > 0 ? ' (' + count + ')' : ''}</span></Link>)}</nav>}

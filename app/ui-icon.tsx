@@ -1,4 +1,9 @@
 const paths: Record<string, React.ReactNode> = {
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></>,
+  chat: <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3A7.5 7.5 0 1 1 20 11.5Zm-11 .5h.01m3.5 0h.01m3.5 0h.01"/>,
+  phone: <path d="m7 3 3 4-2 2a13 13 0 0 0 7 7l2-2 4 3-1 4A18 18 0 0 1 3 4l4-1Z"/>,
+  external: <path d="M13 4h7v7m0-7-9 9m6 0v6H5V7h6"/>,
+  cash: <><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01m12 0h.01"/></>,
   compare: <><path d="M11 19H4m16 0h-5M4 5h7v10H4zM15 5h5v10h-5z"/></>,
   search: <><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></>,
   cart: <><path d="M3 4h2l2 11h11l2-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="17" cy="20" r="1"/></>,
