@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { categories, products, vehicles } from '../catalog';
-import { catalogRows, database } from '../server/database';
+import { catalogRows, database, storageAvailable } from '../server/database';
 import { nextStatuses, orderRows } from '../server/orders';
 import { allowed, currentStaff } from '../server/staff';
 import { adjustStock, login, logout, saveProduct, updateOrder } from './actions';
@@ -48,6 +48,11 @@ function ProductForm({ entry }: { entry?: ReturnType<typeof catalogRows>[number]
 export default async function Admin({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   const value = (key: string) => typeof params[key] === 'string' ? params[key] : '';
+  if (!storageAvailable()) return <main className="shell main admin-login">
+    <Link href="/" className="back inline-link">← Motorbay storefront</Link>
+    <h1>Staff admin unavailable</h1>
+    <p className="panel">This deployment needs persistent storage before staff accounts and orders can be managed.</p>
+  </main>;
   const staff = await currentStaff();
   if (!staff) return <main className="shell main admin-login">
     <Link href="/" className="back inline-link">← Motorbay storefront</Link>

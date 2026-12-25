@@ -2,7 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { cookies } from 'next/headers';
 import { TOTP } from 'otpauth';
-import { database, transaction, audit } from './database';
+import { database, transaction, audit, storageAvailable } from './database';
 
 const derive = promisify(scrypt);
 const cookieName = 'motorbay_staff';
@@ -14,6 +14,7 @@ export type Staff = { email: string; role: Role };
 type Credentials = Staff & { hash: string; salt: string; otp: string; last_step: number };
 
 export async function currentStaff() {
+  if (!storageAvailable()) return undefined;
   const token = (await cookies()).get(cookieName)?.value;
   if (!token) return undefined;
   return database().prepare(`
@@ -27,7 +28,7 @@ export function allowed(staff: Staff, role: Role) {
 }
 
 export async function signIn(email: string, password: string, code: string) {
-  if (email.length > 254 || password.length > 128 || !/^\d{6}$/.test(code)) return false;
+  if (!storageAvailable() || email.length > 254 || password.length > 128 || !/^\d{6}$/.test(code)) return false;
   const record = database().prepare('SELECT * FROM staff WHERE email = ?').get(email) as Credentials | undefined;
   const now = Date.now();
   const limit = transaction(db => {
@@ -66,6 +67,6 @@ export async function signIn(email: string, password: string, code: string) {
 export async function signOut() {
   const jar = await cookies();
   const token = jar.get(cookieName)?.value;
-  if (token) database().prepare('DELETE FROM staff_sessions WHERE token = ?').run(digest(token));
+  if (token && storageAvailable()) database().prepare('DELETE FROM staff_sessions WHERE token = ?').run(digest(token));
   jar.set(cookieName, '', { path: '/admin', maxAge: 0 });
 }

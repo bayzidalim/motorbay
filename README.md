@@ -31,3 +31,7 @@ Add the printed setup key to an authenticator as a time-based six-digit account,
 The default database is `.motorbay/store.sqlite`. Use `MOTORBAY_DB_PATH` to point the app and provisioning command at the same persistent storage. Keep the database and its backups private. For a production deployment, use HTTPS so the staff cookie is secure. For a local HTTP smoke test with `next start` only, set `MOTORBAY_SECURE_COOKIE=false`.
 
 This implementation runs on a single Node.js server with SQLite. MongoDB Atlas, live fulfillment, payment reconciliation, CSV import, and hosted media are separate SRS release work.
+
+### Vercel deployments
+
+On Vercel, Motorbay serves the bundled sample catalog and browser cart. Checkout, order API requests and the staff panel are unavailable until a durable storage backend is implemented and configured. Vercel's function filesystem is read-only outside temporary instance-local storage. Do not use `MOTORBAY_DB_PATH` with `/tmp` as an order database. For all workflows today, run on a Node.js host with a persistent volume.

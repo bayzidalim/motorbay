@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { publicCatalog } from '../server/database';
+import { publicCatalog, storageAvailable } from '../server/database';
 import Store from '../store';
 
 type Props = {
@@ -17,6 +17,6 @@ export default async function Page({ params, searchParams }: Props) {
     !['home', 'shop', 'compare', 'cart', 'checkout', 'confirmation', 'request', 'account', 'favorites', 'offers', 'track', 'guides', 'help'].includes(route)) notFound();
 
   const value = (name: string) => typeof search[name] === 'string' ? search[name] : '';
-  return <Store products={products} key={product?.id ?? route} route={route} product={product} query={value('q')} category={value('category')} brand={value('brand')}
+  return <Store checkoutAvailable={storageAvailable()} products={products} key={product?.id ?? route} route={route} product={product} query={value('q')} category={value('category')} brand={value('brand')}
     sorting={value('sort')} compatible={value('fit') === '1'} reference={value('ref')} />;
 }

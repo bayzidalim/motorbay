@@ -5,7 +5,12 @@ import { products, type Product } from '../catalog';
 
 let connection: DatabaseSync | undefined;
 
+export function storageAvailable() {
+  return process.env.VERCEL !== '1' && process.env.VERCEL_ENV === undefined && process.cwd() !== '/var/task';
+}
+
 export function database() {
+  if (!storageAvailable()) throw new Error('Persistent storage is unavailable on this deployment.');
   if (connection) return connection;
   const path = resolve(/* turbopackIgnore: true */ process.env.MOTORBAY_DB_PATH || '.motorbay/store.sqlite');
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -46,6 +51,7 @@ export function catalogRows(db = database()) {
 }
 
 export function publicCatalog() {
+  if (!storageAvailable()) return products;
   return catalogRows().filter(row => row.published).map(row => row.product);
 }
 

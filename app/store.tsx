@@ -13,7 +13,7 @@ type Receipt = { ref: string; total: number; pickup: boolean; phoneSuffix?: stri
 type Review = { rating: number; text: string };
 type State = { bn: boolean; vehicle: string; lines: Line[]; saved: string[]; comparing: string[]; receipts: Receipt[]; reviews: Record<string, Review> };
 type Props = {
-  products: Product[]; route: string; product?: Product; query: string; category: string; brand: string;
+  checkoutAvailable: boolean; products: Product[]; route: string; product?: Product; query: string; category: string; brand: string;
   sorting: string; compatible: boolean; reference: string;
 };
 
@@ -59,7 +59,7 @@ const url = (values: Record<string, string>) => {
 };
 
 export default function Store(props: Props) {
-  const { products, route, product, query, category, sorting, compatible, reference } = props;
+  const { checkoutAvailable, products, route, product, query, category, sorting, compatible, reference } = props;
   const brands = [...new Set(products.map(item => item.brand))].sort();
   const deals = products.filter(item => item.variants.some(option => savingsFor(option) > 0));
   const brand = brands.includes(props.brand) ? props.brand : '';
@@ -183,7 +183,7 @@ export default function Store(props: Props) {
         ? current.lines.map(line => key(line) === key(next) ? { ...line, quantity: line.quantity + units } : line)
         : [...current.lines, next],
     }));
-    if (buyNow) router.push('/checkout');
+    if (buyNow && checkoutAvailable) router.push('/checkout');
     else setNotice(t('Added to your cart.', 'কার্টে যোগ করা হয়েছে।'));
     return true;
   }
@@ -220,7 +220,7 @@ export default function Store(props: Props) {
 
   async function placeOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!online || !cart.length || submitting.current || !getState().lines.length) return;
+    if (!checkoutAvailable || !online || !cart.length || submitting.current || !getState().lines.length) return;
     setOrderError('');
     if (!review) {
       const data = new FormData(event.currentTarget);
@@ -497,7 +497,7 @@ export default function Store(props: Props) {
               <div className="purchase">
                 <div className="stepper" aria-label={t('Quantity', 'পরিমাণ')}><button className="icon" aria-label={t('Decrease quantity', 'পরিমাণ কমান')} disabled={quantity <= 1} onClick={() => setQuantity(quantity - 1)}><Icon name="minus" size={18}/></button><span>{quantity}</span><button className="icon" aria-label={t('Increase quantity', 'পরিমাণ বাড়ান')} disabled={quantity >= stock} onClick={() => setQuantity(quantity + 1)}><Icon name="plus" size={18}/></button></div>
                 <button className="button primary" disabled={!stock || fit(product, vehicle) === 'excluded'} onClick={() => add(product, variant, quantity)}>{t('Add to cart', 'কার্টে যোগ করুন')}</button>
-                <button className="button outline" disabled={!stock || fit(product, vehicle) === 'excluded'} onClick={() => add(product, variant, quantity, true)}>{t('Buy now', 'এখনই কিনুন')}</button>
+                <button className="button outline" disabled={!checkoutAvailable || !stock || fit(product, vehicle) === 'excluded'} onClick={() => add(product, variant, quantity, true)}>{t('Buy now', 'এখনই কিনুন')}</button>
               </div>
             </>}
             <details open><summary>{t('Specifications', 'স্পেসিফিকেশন')}</summary><p>{product.brand} · {product.code} {selected && '· ' + t(selected.label, selected.bn)}</p></details>
@@ -540,7 +540,11 @@ export default function Store(props: Props) {
       {route === 'checkout' && <>
         <Link className="back inline-link" href="/cart"><Icon name="back" size={18}/>{t('Back to cart', 'কার্টে ফিরে যান')}</Link>
         <div className="page-heading"><h1>{t('Guest checkout', 'গেস্ট চেকআউট')}</h1></div>
-        {cart.length ? <div className="checkout-grid">
+        {!checkoutAvailable ? <div className="panel empty">
+          <h2>{t('Checkout is temporarily unavailable', 'চেকআউট সাময়িকভাবে বন্ধ')}</h2>
+          <p>{t('Your cart is saved in this browser. You can keep browsing.', 'কার্ট এই ব্রাউজারে সংরক্ষিত আছে। আপনি পণ্য দেখতে পারেন।')}</p>
+          <Link className="button outline" href="/shop">{t('Browse parts', 'পণ্য দেখুন')}</Link>
+        </div> : cart.length ? <div className="checkout-grid">
           <form className="checkout-form" onSubmit={placeOrder}>
             <div hidden={Boolean(review)}>
               <section className="panel fields"><h2>{t('Contact', 'যোগাযোগ')}</h2>
