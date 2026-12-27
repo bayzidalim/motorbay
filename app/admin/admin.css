@@ -13,3 +13,54 @@
 @media (max-width: 680px) {
   .admin-form, .admin-variant, .admin-filters { grid-template-columns: 1fr }
 }
+
+.admin-workspace {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  background: #eeeae3;
+}
+.admin-sidebar { display: flex; flex-direction: column; padding: 13px 8px; gap: 22px }
+.admin-brand { display: flex; align-items: center; gap: 9px; font-weight: 850 }
+.admin-sidebar .admin-nav { display: grid; gap: 4px; margin: 0 }
+.admin-nav a, .admin-storefront { display: flex; min-height: 44px; align-items: center; gap: 9px; padding: 8px; border-radius: 8px }
+.admin-nav a[aria-current], .admin-nav a:hover, .admin-storefront:hover { background: white; color: var(--orange) }
+.admin-storefront { margin-top: auto }
+.admin { min-width: 0; background: #fcfcfa; border-radius: 14px; border: 1px solid var(--line) }
+.admin-account { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.admin-account-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--soft); color: var(--orange) }
+.admin-account small { display: block; text-transform: capitalize; color: var(--muted) }
+.admin-content { padding: clamp(12px, 2.5vw, 29px) }
+.admin-content .page-heading { margin: 0 0 16px }
+.admin-content h1 { font-size: clamp(1.75rem, 4vw, 2.5rem) }
+.admin-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px }
+.admin-metrics div { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: white }
+.admin-metrics dt { color: var(--muted); font-size: .85rem }
+.admin-metrics dd { font-size: 1.6rem; font-weight: 800; margin: 3px 0 0 }
+.admin-product-list { border: 1px solid var(--line); border-radius: 10px; background: white }
+.admin-product-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) repeat(3, minmax(0, .8fr)); align-items: center; gap: 10px; padding: 10px 12px; overflow-wrap: anywhere }
+.admin-product-head { color: var(--muted); font-size: .9rem }
+.admin-product { border-top: 1px solid var(--line) }
+.admin-product summary { cursor: pointer; list-style: none }
+.admin-product summary::-webkit-details-marker { display: none }
+.admin-product summary:hover, .admin-product[open] > summary { background: #faf6ef }
+.admin-product-name { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.admin-product-name img { border-radius: 6px; object-fit: cover }
+.admin-product-name small { display: block; color: var(--muted) }
+.admin-status { width: fit-content; border-radius: 99px; background: #eee; padding: 4px 8px; font-size: .8rem; font-weight: 700 }
+.admin-status.published { color: #145236; background: #e0f3e6 }
+.admin-product-editor { border-top: 1px solid var(--line); padding: 12px }
+@media (max-width: 860px) {
+  .admin-workspace { grid-template-columns: 1fr; padding: 7px; gap: 7px }
+  .admin-sidebar { padding: 6px; gap: 5px }
+  .admin-sidebar .admin-nav { display: flex }
+  .admin-account { justify-content: flex-start; padding-inline: 12px }
+}
+@media (max-width: 620px) {
+  .admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .admin-product-head { display: none }
+  .admin-product-row { grid-template-columns: repeat(4, minmax(0, auto)); justify-content: start }
+  .admin-product-name { grid-column: 1 / -1 }
+}

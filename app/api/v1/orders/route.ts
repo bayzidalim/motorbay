@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.text();
     if (body.length > 32_000) return Response.json({ code: 'INVALID_ORDER', message: 'Order is too large.' }, { status: 413, headers });
-    const order = placeOrder(JSON.parse(body));
+    const order = await placeOrder(JSON.parse(body));
     return Response.json(order, { status: 201, headers });
   } catch (error) {
     const known = error instanceof StoreError || error instanceof SyntaxError;
@@ -25,10 +25,11 @@ export async function POST(request: Request) {
   }
 }
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
   if (!storageAvailable()) return unavailable();
   const ref = new URL(request.url).searchParams.get('ref') ?? '';
   const token = request.headers.get('Authorization')?.slice(7) ?? '';
-  const order = lookupOrder(ref, token);
+  const order = await lookupOrder(ref, token).catch(() => null);
+  if (order === null) return unavailable();
   return order ? Response.json(order, { headers }) : Response.json({ code: 'ORDER_NOT_FOUND' }, { status: 404, headers });
 }

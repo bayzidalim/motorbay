@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import Image from 'next/image';
+import Icon from '../ui-icon';
 import { categories, products, vehicles } from '../catalog';
 import { catalogRows, database, storageAvailable } from '../server/database';
 import { nextStatuses, orderRows } from '../server/orders';
@@ -12,7 +14,7 @@ export const metadata = { title: 'Staff admin', robots: { index: false, follow: 
 const money = (minor: number) => '৳' + (minor / 100).toLocaleString('en-BD', { maximumFractionDigits: 2 });
 const images = [...new Set(products.map(product => product.image))];
 
-function ProductForm({ entry }: { entry?: ReturnType<typeof catalogRows>[number] }) {
+function ProductForm({ entry }: { entry?: Awaited<ReturnType<typeof catalogRows>>[number] }) {
   const product = entry?.product;
   return <form action={saveProduct} className="fields admin-form">
     <input type="hidden" name="version" value={entry?.version ?? 0}/>
@@ -51,7 +53,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
   if (!storageAvailable()) return <main className="shell main admin-login">
     <Link href="/" className="back inline-link">← Motorbay storefront</Link>
     <h1>Staff admin unavailable</h1>
-    <p className="panel">This deployment needs persistent storage before staff accounts and orders can be managed.</p>
+    <p className="panel">This deployment needs persistent storage before staff accounts and orders can be managed. Configure MONGODB_URI on the server.</p>
   </main>;
   const staff = await currentStaff();
   if (!staff) return <main className="shell main admin-login">
@@ -76,36 +78,79 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     ...(staff.role === 'owner' ? [['audit', 'Audit log']] : []),
   ];
   const section = tabs.some(([id]) => id === value('section')) ? value('section') : tabs[0]?.[0];
-  const catalog = editCatalog || operate ? catalogRows() : [];
+  const catalog = (section === 'products' || section === 'inventory') ? await catalogRows() : [];
   const query = value('q').trim().toLowerCase();
   const date = value('date');
   const status = value('status');
-  const orders = section === 'orders' ? orderRows().filter(order =>
+  const orders = section === 'orders' ? (await orderRows()).filter(order =>
     (!status || order.status === status) &&
     (!date || order.snapshot.created.slice(0, 10) === date) &&
     (!query || order.ref.toLowerCase().includes(query) || order.snapshot.lines.some(line => line.code.toLowerCase().includes(query)))) : [];
-  const auditEntries = section === 'audit' ? database().prepare('SELECT id, actor, action, subject, detail, time FROM audit ORDER BY id DESC LIMIT 100').all() : [];
+  const auditEntries = section === 'audit' ? await (await database()).audit.find().sort({ time: -1 }).limit(100).toArray() : [];
+  const productRows = catalog.filter(({ product, published }) =>
+    (!query || [product.name, product.bn, product.code, product.brand].some(item => item.toLowerCase().includes(query))) &&
+    (!status || (status === 'published' ? published : status === 'draft' && !published)));
+  const sections = { products: 'Products', inventory: 'Inventory', orders: 'Order queue', audit: 'Audit log' };
+  const icons = { products: 'shop', inventory: 'filter', orders: 'cart', audit: 'shield' };
+  const active = section as keyof typeof sections;
 
-  return <main className="shell main admin">
-    <div className="page-heading"><div><h1>Motorbay admin</h1><p className="muted">{staff.email} · {staff.role}</p></div>
-      <div className="brand-links"><Link className="button outline" href="/">Storefront</Link><form action={logout}><button className="button outline">Sign out</button></form></div>
-    </div>
-    <nav className="admin-nav" aria-label="Admin sections">
-      {tabs.map(([id, name]) => <Link key={id} href={'/admin?section=' + id} className={'button ' + (section === id ? 'primary' : 'outline')} aria-current={section === id ? 'page' : undefined}>{name}</Link>)}
-    </nav>
+  return <div className="admin-workspace">
+    <aside className="admin-sidebar">
+      <Link href="/admin" className="admin-brand"><span className="logo-mark"><Icon name="bolt" size={19}/></span>Motorbay admin</Link>
+      <nav className="admin-nav" aria-label="Admin sections">
+        {tabs.map(([id, name]) => <Link key={id} href={'/admin?section=' + id} aria-current={section === id ? 'page' : undefined}>
+          <Icon name={icons[id as keyof typeof icons]} size={19}/>{name}
+        </Link>)}
+      </nav>
+      <Link href="/" className="admin-storefront"><Icon name="external" size={18}/>Storefront</Link>
+    </aside>
+    <main className="admin">
+      <header className="admin-account">
+        <span className="admin-account-icon"><Icon name="user" size={20}/></span>
+        <div><strong>{staff.email}</strong><small>{staff.role}</small></div>
+        <form action={logout}><button className="button outline">Sign out</button></form>
+      </header>
+      <div className="admin-content">
+        <div className="page-heading">
+          <h1>{sections[active]}</h1>
+          {section === 'products' && <Link href="/admin?section=products&add=1#product-form" className="button primary"><Icon name="plus" size={18}/>Add product</Link>}
+        </div>
     {value('error') && <p role="alert" className="feedback">{value('error') === 'permission' ? 'You do not have permission for that action.' : value('error')}</p>}
     {value('saved') === '1' && <p role="status" className="feedback">Changes saved.</p>}
 
     {section === 'products' && <>
-      <h2>Products</h2>
-      <details className="panel admin-card"><summary>Add product</summary><ProductForm/></details>
-      {catalog.map(entry => <details className="panel admin-card" key={entry.id + ':' + entry.version}>
-        <summary>{entry.product.name} <small>{entry.product.code} · {entry.published ? 'Published' : 'Draft'}</small></summary>
-        <ProductForm entry={entry}/>
-      </details>)}
+      <dl className="admin-metrics">
+        <div><dt>Catalog products</dt><dd>{catalog.length}</dd></div>
+        <div><dt>Published</dt><dd>{catalog.filter(entry => entry.published).length}</dd></div>
+        <div><dt>Drafts</dt><dd>{catalog.filter(entry => !entry.published).length}</dd></div>
+        <div><dt>Low-stock options</dt><dd>{catalog.flatMap(entry => entry.product.variants).filter(option => option.stock < 5).length}</dd></div>
+      </dl>
+      {value('add') === '1' && <section id="product-form" className="panel admin-card"><h2>New product</h2><ProductForm/></section>}
+      <form className="panel fields admin-filters">
+        <input type="hidden" name="section" value="products"/>
+        <label>Search products<input name="q" defaultValue={value('q')} placeholder="Name, brand or part code"/></label>
+        <label>Publication<select name="status" defaultValue={status}><option value="">All products</option><option value="published">Published</option><option value="draft">Draft</option></select></label>
+        <button className="button outline"><Icon name="search" size={17}/>Filter products</button>
+      </form>
+      <div className="admin-product-list">
+        <div className="admin-product-row admin-product-head" aria-hidden="true"><span>Product</span><span>Part code</span><span>Price</span><span>Stock</span><span>Status</span></div>
+        {productRows.map(entry => {
+          const { product, published } = entry;
+          const stock = product.variants.reduce((sum, option) => sum + option.stock, 0);
+          const price = product.variants.length ? Math.min(...product.variants.map(option => option.price)) : null;
+          return <details className="admin-product" key={entry.id + ':' + entry.version}>
+            <summary className="admin-product-row">
+              <span className="admin-product-name"><Image src={'/images/' + product.image + '.webp'} alt="" width={44} height={44}/><span><strong>{product.name}</strong><small>{product.brand}</small></span></span>
+              <span>{product.code}</span><span>{price === null ? '—' : money(price * 100)}</span><span>{stock}</span>
+              <span className={'admin-status ' + (published ? 'published' : '')}>{published ? 'Published' : 'Draft'}</span>
+            </summary>
+            <div className="admin-product-editor"><ProductForm entry={entry}/></div>
+          </details>;
+        })}
+        {!productRows.length && <p className="empty">No products match these filters.</p>}
+      </div>
     </>}
     {section === 'inventory' && <>
-      <h2>Inventory</h2>
       <p className="muted">Available stock excludes units reserved by open orders.</p>
       <div className="admin-cards">{catalog.flatMap(entry => entry.product.variants.map((option, index) => <section className="panel fields" key={entry.id + ':' + index + ':' + entry.version}>
         <h3>{entry.product.name}</h3><p>{entry.product.code} · {option.label}</p>
@@ -120,7 +165,6 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       </section>))}</div>
     </>}
     {section === 'orders' && <>
-      <h2>Order queue</h2>
       <form className="panel fields admin-filters">
         <input type="hidden" name="section" value="orders"/>
         <label>Reference or part code<input name="q" defaultValue={value('q')}/></label>
@@ -152,13 +196,14 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       {!orders.length && <p className="panel empty">No orders match these filters.</p>}
     </>}
     {section === 'audit' && <>
-      <h2>Audit log</h2>
-      <div className="admin-cards">{auditEntries.map(entry => <details className="panel admin-card" key={String(entry.id)}>
+      <div className="admin-cards">{auditEntries.map(entry => <details className="panel admin-card" key={String(entry._id)}>
         <summary>{String(entry.action)} · {String(entry.subject)}</summary>
-        <p>{String(entry.actor)} · {String(entry.time)} UTC</p>
+        <p>{String(entry.actor)} · {entry.time.toISOString()}</p>
         {entry.detail && <pre>{String(entry.detail)}</pre>}
       </details>)}</div>
       {!auditEntries.length && <p className="panel empty">No audit events yet.</p>}
     </>}
-  </main>;
+      </div>
+    </main>
+  </div>;
 }

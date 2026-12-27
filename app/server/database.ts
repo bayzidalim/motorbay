@@ -1,60 +1,82 @@
-import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { MongoClient, type ClientSession } from 'mongodb';
 import { products, type Product } from '../catalog';
+import type { Snapshot } from './orders';
+import type { Role } from './staff';
 
-let connection: DatabaseSync | undefined;
+export type CatalogRow = { _id: string; id: string; codeKey: string; product: Product; published: boolean; version: number; position: number };
+export type OrderRow = { _id: string; attempt: string; payload: string; token: string; status: string; version: number; snapshot: Snapshot };
+export type StaffRow = { _id: string; hash: string; salt: string; otp: string; role: Role; lastStep: number; revision: string };
+
+let connection: Promise<Awaited<ReturnType<typeof connect>>> | undefined;
+export const partCodeKey = (code: string) => code.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export function storageAvailable() {
-  return process.env.VERCEL !== '1' && process.env.VERCEL_ENV === undefined && process.cwd() !== '/var/task';
+  return Boolean(process.env.MONGODB_URI?.trim());
 }
 
-export function database() {
-  if (!storageAvailable()) throw new Error('Persistent storage is unavailable on this deployment.');
-  if (connection) return connection;
-  const path = resolve(/* turbopackIgnore: true */ process.env.MOTORBAY_DB_PATH || '.motorbay/store.sqlite');
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA busy_timeout = 5000;
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS catalog (id TEXT PRIMARY KEY, product TEXT NOT NULL, published INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
-    CREATE TABLE IF NOT EXISTS orders (ref TEXT PRIMARY KEY, attempt TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, token TEXT NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, snapshot TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS staff (email TEXT PRIMARY KEY, hash TEXT NOT NULL, salt TEXT NOT NULL, otp TEXT NOT NULL, role TEXT NOT NULL, last_step INTEGER NOT NULL DEFAULT -1);
-    CREATE TABLE IF NOT EXISTS staff_sessions (token TEXT PRIMARY KEY, email TEXT NOT NULL REFERENCES staff(email) ON DELETE CASCADE, expires INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS login_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL, time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-  `);
-  const seed = db.prepare('INSERT OR IGNORE INTO catalog (id, product, published) VALUES (?, ?, 1)');
-  for (const product of products) seed.run(product.id, JSON.stringify(product));
-  connection = db;
-  return db;
-}
-
-export function transaction<T>(work: (db: DatabaseSync) => T) {
-  const db = database();
-  db.exec('BEGIN IMMEDIATE');
+async function connect() {
+  const uri = process.env.MONGODB_URI?.trim();
+  if (!uri) throw new Error('Motorbay database is not configured.');
+  const client = new MongoClient(uri, { maxPoolSize: 10, serverSelectionTimeoutMS: 5000, appName: 'motorbay' });
   try {
-    const result = work(db);
-    db.exec('COMMIT');
-    return result;
+    const db = client.db(process.env.MONGODB_DB?.trim() || 'motorbay');
+    const collections = {
+      catalog: db.collection<CatalogRow>('catalog'),
+      orders: db.collection<OrderRow>('orders'),
+      staff: db.collection<StaffRow>('staff'),
+      sessions: db.collection<{ _id: string; email: string; revision: string; expires: Date }>('staff_sessions'),
+      limits: db.collection<{ _id: string; attempts: number; expires: Date }>('login_limits'),
+      audit: db.collection<{ actor: string; action: string; subject: string; detail: string; time: Date }>('audit'),
+    };
+    await Promise.all([
+      collections.catalog.createIndex({ codeKey: 1 }, { unique: true }),
+      collections.orders.createIndex({ attempt: 1 }, { unique: true }),
+      collections.orders.createIndex({ 'snapshot.created': -1 }),
+      collections.sessions.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }),
+      collections.limits.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }),
+      collections.audit.createIndex({ time: -1 }),
+    ]);
+    for (const [position, product] of products.entries()) {
+      await collections.catalog.updateOne(
+        { _id: product.id },
+        { $setOnInsert: { id: product.id, codeKey: partCodeKey(product.code), product, published: true, version: 1, position } },
+        { upsert: true },
+      );
+    }
+    return { client, ...collections };
   } catch (error) {
-    db.exec('ROLLBACK');
+    await client.close();
     throw error;
   }
 }
 
-type CatalogRow = { id: string; product: string; published: number; version: number };
-export function catalogRows(db = database()) {
-  return (db.prepare('SELECT * FROM catalog ORDER BY rowid').all() as CatalogRow[])
-    .map(row => ({ ...row, product: JSON.parse(row.product) as Product }));
+export function database() {
+  connection ??= connect().catch(error => {
+    connection = undefined;
+    throw error;
+  });
+  return connection;
 }
 
-export function publicCatalog() {
+type Store = Awaited<ReturnType<typeof database>>;
+export async function transaction<T>(work: (db: Store, session: ClientSession) => Promise<T>) {
+  const db = await database();
+  return db.client.withSession(session => session.withTransaction(() => work(db, session), {
+    readConcern: { level: 'snapshot' },
+    writeConcern: { w: 'majority' },
+  }));
+}
+
+export async function catalogRows() {
+  return (await database()).catalog.find().sort({ position: 1, _id: 1 }).toArray();
+}
+
+export async function publicCatalog() {
   if (!storageAvailable()) return products;
-  return catalogRows().filter(row => row.published).map(row => row.product);
+  return (await database()).catalog.find({ published: true }).sort({ position: 1, _id: 1 })
+    .map(row => row.product).toArray();
 }
 
-export function audit(db: DatabaseSync, actor: string, action: string, subject: string, detail: string) {
-  db.prepare('INSERT INTO audit (actor, action, subject, detail) VALUES (?, ?, ?, ?)').run(actor, action, subject, detail);
+export async function audit(db: Store, session: ClientSession, actor: string, action: string, subject: string, detail: string) {
+  await db.audit.insertOne({ actor, action, subject, detail, time: new Date() }, { session });
 }
